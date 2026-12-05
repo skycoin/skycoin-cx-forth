@@ -52,7 +52,7 @@ func checkTables(t *testing.T, out string) {
 	}
 }
 
-func TestTernaryFsVerbatim(t *testing.T) {
+func TestFunctionalTernaryFsVerbatim(t *testing.T) {
 	src, err := os.ReadFile("testdata/ternary.fs")
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestTernaryFsVerbatim(t *testing.T) {
 
 // The native words give the same tables on eForth integers and on tagged
 // ternary cells, without loading ternary.fs.
-func TestNativeTernaryVocabulary(t *testing.T) {
+func TestFunctionalNativeTernaryVocabulary(t *testing.T) {
 	ops := []struct{ name, word string }{
 		{"AND", "TAND"}, {"OR", "TOR"}, {"XOR", "TXOR"}, {"IMPLY", "TIMPLY"}, {"EQUIV", "TEQUIV"},
 	}
@@ -105,7 +105,7 @@ func TestNativeTernaryVocabulary(t *testing.T) {
 	}
 }
 
-func TestEforthIntegerEncoding(t *testing.T) {
+func TestFunctionalEforthIntegerEncoding(t *testing.T) {
 	// Integer results stay integers in the eForth encoding.
 	cases := []struct{ src, want string }{
 		{"1 TNOT . -1 TNOT . 0 TNOT .", "1 0 -1 "},

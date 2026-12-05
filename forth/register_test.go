@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestAtomicType(t *testing.T) {
+func TestFunctionalAtomicType(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"AtomicTypeInt64 . AtomicTypeStructRef .", "0 13 "},
 		{"2147483647 AtomicTypeInt32 AtomicTypeConvert 1 + .", "-2147483648 "},
@@ -25,7 +25,7 @@ func TestAtomicType(t *testing.T) {
 	}
 }
 
-func TestRegister(t *testing.T) {
+func TestFunctionalRegister(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"RegisterFocusPushToStack . RegisterTypeGet .", "0 0 "},
 		{"7 RegisterFocusPopFromStack RegisterFocusMiddle 9 RegisterFocusPopFromStack " +
@@ -48,7 +48,7 @@ func TestRegister(t *testing.T) {
 	}
 }
 
-func TestRegisterStringSurvivesCollect(t *testing.T) {
+func TestFunctionalRegisterStringSurvivesCollect(t *testing.T) {
 	var b strings.Builder
 	vm := New(&b)
 	src := `AtomicTypeString RegisterTypeSet S" kept" RegisterFocusPopFromStack ` +
@@ -64,7 +64,7 @@ func TestRegisterStringSurvivesCollect(t *testing.T) {
 	}
 }
 
-func TestTypeErrors(t *testing.T) {
+func TestFunctionalTypeErrors(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"AtomicTypeInt32 RegisterTypeSet 1 RegisterFocusPopFromStack", "RegisterFocusPopFromStack wants Int32, got Int64"},
 		{"AtomicTypeInt32 RegisterTypeSet 1 RegisterFocusAdd", "RegisterFocusAdd wants Int32, got Int64"},
@@ -86,7 +86,7 @@ func TestTypeErrors(t *testing.T) {
 	}
 }
 
-func TestWordNamesKeepCase(t *testing.T) {
+func TestFunctionalWordNamesKeepCase(t *testing.T) {
 	out := run(t, "WORDS")
 	if !strings.Contains(out, "RegisterFocusLeft") || !strings.Contains(out, "DUP") {
 		t.Fatalf("WORDS: %q", out)

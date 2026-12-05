@@ -7,7 +7,7 @@ import (
 	"github.com/skycoin/skycoin-cx-forth/forth"
 )
 
-func TestExamples(t *testing.T) {
+func TestFunctionalExamples(t *testing.T) {
 	for _, ex := range Examples {
 		t.Run(ex.Name, func(t *testing.T) {
 			var b strings.Builder
@@ -22,7 +22,7 @@ func TestExamples(t *testing.T) {
 	}
 }
 
-func TestTranslateErrors(t *testing.T) {
+func TestFunctionalRunRefusesBadPrograms(t *testing.T) {
 	main := func(e ...Expr) *Program {
 		return &Program{Functions: []Function{{Name: "main", Locals: []Arg{Var("x", I32)}, Exprs: e}}}
 	}
@@ -53,7 +53,7 @@ func TestTranslateErrors(t *testing.T) {
 		}}, "mutual recursion"},
 	}
 	for _, c := range cases {
-		_, err := Translate(c.p)
+		err := Run(c.p, nil)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("got %v want %q", err, c.want)
 		}
@@ -61,7 +61,7 @@ func TestTranslateErrors(t *testing.T) {
 }
 
 // A runtime error inside translated code surfaces as a VM error.
-func TestRuntimeError(t *testing.T) {
+func TestFunctionalRuntimeError(t *testing.T) {
 	p := &Program{Functions: []Function{{
 		Name:   "main",
 		Locals: []Arg{Var("x", I32)},
@@ -75,7 +75,7 @@ func TestRuntimeError(t *testing.T) {
 
 // Lines resolves labels, OpHost reaches a host word and string literals
 // may hold quotes and newlines.
-func TestHostLinesStrings(t *testing.T) {
+func TestFunctionalLinesHostWordsStrings(t *testing.T) {
 	var l Lines
 	n, s, c := Var("n", I32), Var("s", STR), Var("c", BOOL)
 	l.Add(Op1(OpIdentity, s, Str("{\"a\":\n")))

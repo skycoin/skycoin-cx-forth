@@ -73,7 +73,7 @@ func pair(t *testing.T, h Handler) (*Client, *loopConn) {
 	return c, conn
 }
 
-func TestRoundTrip(t *testing.T) {
+func TestIntegrationRoundTrip(t *testing.T) {
 	e := &echo{}
 	c, conn := pair(t, e.handle)
 	for _, body := range []string{"", "hi", strings.Repeat("x", 10000)} {
@@ -97,7 +97,7 @@ func TestRoundTrip(t *testing.T) {
 
 // Losing 30% of datagrams in both directions costs retries but never runs a
 // request twice.
-func TestLoss(t *testing.T) {
+func TestIntegrationLoss(t *testing.T) {
 	e := &echo{}
 	c, conn := pair(t, e.handle)
 	rng := mrand.New(mrand.NewPCG(1, 2))
@@ -115,7 +115,7 @@ func TestLoss(t *testing.T) {
 	}
 }
 
-func TestSmallParts(t *testing.T) {
+func TestIntegrationSmallParts(t *testing.T) {
 	e := &echo{}
 	c, _ := pair(t, e.handle)
 	c.Part = 48
@@ -125,7 +125,7 @@ func TestSmallParts(t *testing.T) {
 	}
 }
 
-func TestRejects(t *testing.T) {
+func TestIntegrationRejects(t *testing.T) {
 	e := &echo{}
 	c, conn := pair(t, e.handle)
 	conn.tamper = func(b []byte) { b[len(b)-1] ^= 1 }
@@ -164,7 +164,7 @@ func TestRejects(t *testing.T) {
 	}
 }
 
-func TestTooLarge(t *testing.T) {
+func TestIntegrationTooLarge(t *testing.T) {
 	c, _ := pair(t, func(string, string, string) (int, string) {
 		return 200, strings.Repeat("r", MaxParts*DefaultPart)
 	})
@@ -177,53 +177,110 @@ func TestTooLarge(t *testing.T) {
 	}
 }
 
-func TestFields(t *testing.T) {
-	f, err := Decode(Encode("a", "", strings.Repeat("b", 300)), 3)
-	if err != nil || f[0] != "a" || f[1] != "" || len(f[2]) != 300 {
-		t.Fatalf("got %q %v", f, err)
-	}
-	for _, b := range [][]byte{{5, 'a'}, Encode("a", "b"), {0x80}} {
-		if _, err := Decode(b, 1); err == nil {
-			t.Errorf("Decode(%q) accepted", b)
-		}
-	}
-}
-
-func FuzzDecode(f *testing.F) {
-	f.Add(Encode("GET", "tg/x", "body"))
-	f.Add([]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01})
-	f.Fuzz(func(t *testing.T, b []byte) {
-		if fs, err := Decode(b, 3); err == nil && !bytes.Equal(Encode(fs...), b) {
-			t.Fatalf("round trip changed %q", b)
-		}
+// The fields of a request reach the handler unchanged, whatever their
+// lengths, including empty ones and lengths that need a longer varint.
+func TestIntegrationRequestFields(t *testing.T) {
+	var got [3]string
+	c, _ := pair(t, func(method, path, body string) (int, string) {
+		got = [3]string{method, path, body}
+		return 200, "ok"
 	})
+	for _, n := range []int{0, 1, 127, 128, 300, 16383, 16384} {
+		want := [3]string{strings.Repeat("m", n%7), strings.Repeat("p", n), strings.Repeat("b", n)}
+		if st, _, err := c.Request(want[0], want[1], want[2]); err != nil || st != 200 || got != want {
+			t.Fatalf("length %d: status %d %v, handler got lengths %d %d %d", n, st, err, len(got[0]), len(got[1]), len(got[2]))
+		}
+	}
 }
 
-// Arbitrary datagrams, including truncated and bit flipped real ones,
-// never crash the server and never reach the handler.
-func FuzzServer(f *testing.F) {
+// A request that is authentic but whose fields are malformed is answered
+// with 400 and never reaches the handler.
+func TestIntegrationRequestMalformedFields(t *testing.T) {
+	for _, payload := range [][]byte{
+		{5, 'a'},
+		Encode("a", "b"),
+		Encode("a", "b", "c", "d"),
+		{0x80},
+		{},
+	} {
+		srv, err := NewServer(testKey, func(string, string, string) (int, string) {
+			t.Error("handler reached")
+			return 200, ""
+		}, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := newSealer(testKey, rand.Reader)
+		out := srv.Handle(s.seal(&part{kindRequest, 1, 0, 1, 64, payload}))
+		if len(out) != 1 {
+			t.Fatalf("%q: %d datagrams back", payload, len(out))
+		}
+		_, p, err := open(s.aead, out[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f, err := Decode(p.payload, 2); err != nil || f[0] != "400" {
+			t.Errorf("%q: answered %q %v, want 400", payload, f, err)
+		}
+	}
+}
+
+// Truncated and bit flipped datagrams never crash the server and never
+// reach the handler. The unharmed datagram does.
+func TestIntegrationServerRefusesDamagedDatagrams(t *testing.T) {
 	s, _ := newSealer(testKey, bytes.NewReader(make([]byte, 16)))
 	good := s.seal(&part{kindRequest, 1, 0, 1, 64, Encode("GET", "x", "")})
-	f.Add(good, 0, byte(0))
-	f.Add(good, len(good)-1, byte(1))
-	f.Add([]byte("CX\x01"), 0, byte(0))
-	f.Fuzz(func(t *testing.T, b []byte, at int, flip byte) {
+	calls := 0
+	serve := func(b []byte) {
 		srv, _ := NewServer(testKey, func(string, string, string) (int, string) {
-			t.Fatal("handler reached")
-			return 0, ""
+			calls++
+			return 200, ""
 		}, rand.Reader)
-		b = append([]byte{}, b...)
-		if len(b) > 0 && flip != 0 {
-			at = (at%len(b) + len(b)) % len(b)
-			b[at] ^= flip
-			if bytes.Equal(b, good) {
-				return // the fuzzer undid its own flip
-			}
-			srv.Handle(b)
-			return
+		srv.Handle(b)
+	}
+	for n := 0; n < len(good); n++ {
+		serve(good[:n])
+	}
+	for i := range good {
+		for _, flip := range []byte{1, 0x80, 0xff} {
+			b := append([]byte{}, good...)
+			b[i] ^= flip
+			serve(b)
 		}
-		if len(b) > 0 && !bytes.Equal(b, good) {
-			srv.Handle(b[:len(b)/2])
+	}
+	for _, junk := range []string{"", "CX\x01", "CX\x01" + strings.Repeat("x", 100), strings.Repeat("\xff", 200)} {
+		serve([]byte(junk))
+	}
+	if calls != 0 {
+		t.Fatalf("handler reached %d times by damaged datagrams", calls)
+	}
+	serve(good)
+	if calls != 1 {
+		t.Fatalf("handler ran %d times for the good datagram", calls)
+	}
+}
+
+// An authentic datagram that is not a well formed request part, a response
+// part, request id 0 or an impossible part count, is dropped unanswered.
+func TestIntegrationServerDropsMalformedParts(t *testing.T) {
+	good := Encode("GET", "x", "")
+	for _, p := range []part{
+		{kindResponse, 1, 0, 1, 64, good},
+		{kindRequest, 0, 0, 1, 64, good},
+		{kindRequest, 1, 0, 0, 64, good},
+		{kindRequest, 1, 1, 1, 64, good},
+		{kindRequest, 1, 0, MaxParts + 1, 64, good},
+	} {
+		srv, err := NewServer(testKey, func(string, string, string) (int, string) {
+			t.Errorf("handler reached by %+v", p)
+			return 200, ""
+		}, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		s, _ := newSealer(testKey, rand.Reader)
+		if out := srv.Handle(s.seal(&p)); out != nil {
+			t.Errorf("%+v answered", p)
+		}
+	}
 }

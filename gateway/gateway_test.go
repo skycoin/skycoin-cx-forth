@@ -11,7 +11,7 @@ import (
 	"github.com/skycoin/skycoin-cx-forth/wire"
 )
 
-func TestGateway(t *testing.T) {
+func TestIntegrationGateway(t *testing.T) {
 	tg := mock.NewTelegram("123:abc")
 	defer tg.Close()
 	llm := mock.NewLLM("sk-test")

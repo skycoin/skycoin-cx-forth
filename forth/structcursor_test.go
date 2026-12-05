@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestStructCursor(t *testing.T) {
+func TestFunctionalStructCursor(t *testing.T) {
 	i32 := func(n string) string { return n + " AtomicTypeInt32 AtomicTypeConvert " }
 	pre := structABD + "abd StructInstanceNew CONSTANT p p StructCursorOpen "
 	cases := []struct{ src, want string }{
@@ -30,7 +30,7 @@ func TestStructCursor(t *testing.T) {
 	}
 }
 
-func TestStructSpaceRelease(t *testing.T) {
+func TestFunctionalStructSpaceRelease(t *testing.T) {
 	src := structABD + ": T StructSpaceTop abd StructInstanceNew DROP StructSpaceRelease ; " +
 		": LOTS 1000 0 DO T LOOP ; LOTS StructSpaceTop ."
 	if got := run(t, src); got != "27 " {
@@ -38,7 +38,7 @@ func TestStructSpaceRelease(t *testing.T) {
 	}
 }
 
-func TestStructCursorErrors(t *testing.T) {
+func TestFunctionalStructCursorErrors(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"StructCursorNext", "StructCursorNext: no struct open"},
 		{"1 StructCursorOpen", "StructCursorOpen wants StructRef, got Int64"},

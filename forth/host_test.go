@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestDefine(t *testing.T) {
+func TestFunctionalDefine(t *testing.T) {
 	var b strings.Builder
 	vm := New(&b)
 	vm.Define("greet", func(vm *VM) {
@@ -27,7 +27,7 @@ func TestDefine(t *testing.T) {
 	}
 }
 
-func TestStringWords(t *testing.T) {
+func TestFunctionalStringWords(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{`S\" a\"b\\c\td" TYPE`, "a\"b\\c\td"},
 		{`: T S\" x\ny" ; T TYPE`, "x\ny"},
@@ -46,7 +46,7 @@ func TestStringWords(t *testing.T) {
 
 // A loop that makes a string per pass keeps the pool bounded, and strings
 // held on the stack, in locals and in variables survive compaction.
-func TestStringCollect(t *testing.T) {
+func TestFunctionalStringCollect(t *testing.T) {
 	var b strings.Builder
 	vm := New(&b)
 	src := `VARIABLE V S" var" V !
@@ -63,7 +63,7 @@ T TYPE TYPE V @ TYPE S" lit" TYPE`
 	}
 }
 
-func TestStringCollectMark(t *testing.T) {
+func TestFunctionalStringCollectMark(t *testing.T) {
 	var b strings.Builder
 	vm := New(&b)
 	if err := vm.Interpret(`: KEEP S" kept" ;`); err != nil {
@@ -83,7 +83,7 @@ func TestStringCollectMark(t *testing.T) {
 }
 
 // Large strings trigger compaction by size, not only by count.
-func TestStringCollectBytes(t *testing.T) {
+func TestFunctionalStringCollectBytes(t *testing.T) {
 	vm := New(nil)
 	big := strings.Repeat("j", 4096)
 	vm.Define("big", func(vm *VM) { vm.PushString(big) })

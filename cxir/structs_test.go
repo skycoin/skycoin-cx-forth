@@ -61,7 +61,7 @@ func structProgram() *Program {
 	}
 }
 
-func TestStruct(t *testing.T) {
+func TestFunctionalStruct(t *testing.T) {
 	var b strings.Builder
 	if err := Run(structProgram(), &b); err != nil {
 		src, _ := Translate(structProgram())
@@ -73,7 +73,7 @@ func TestStruct(t *testing.T) {
 }
 
 // The fields keep their CX types in the VM struct space.
-func TestStructFieldTypes(t *testing.T) {
+func TestFunctionalStructFieldTypes(t *testing.T) {
 	vm := forth.New(nil)
 	if err := Load(vm, structProgram()); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestStructFieldTypes(t *testing.T) {
 	}
 }
 
-func TestStructErrors(t *testing.T) {
+func TestFunctionalRunRefusesBadStructPrograms(t *testing.T) {
 	withMain := func(locals []Arg, e ...Expr) *Program {
 		return &Program{Structs: []StructDefinition{structPoint}, Functions: []Function{{Name: "main", Locals: locals, Exprs: e}}}
 	}
@@ -105,6 +105,7 @@ func TestStructErrors(t *testing.T) {
 		{withMain([]Arg{VarStruct("p", "Nope")}), `undefined struct "Nope"`},
 		{withMain(p, Print(VarField("p", "z", I32))), "struct Point has no field z"},
 		{withMain(p, Print(VarField("n", "x", I32))), "n is not a struct"},
+		{withMain(p, Print(VarField("nope", "x", I32))), "undefined variable nope"},
 		{withMain(p, Op1(OpIdentity, VarField("p", "x", I32), Int64(1))), "type error: Int64 into Int32"},
 		{withMain(p, Print(VarField("p", "x", I64))), "p.x is Int32, used as Int64"},
 		{withMain(p, Op1(OpIdentity, Var("n", I32), Var("p", TypeStruct))), "operators take no whole struct"},
@@ -117,7 +118,7 @@ func TestStructErrors(t *testing.T) {
 		}}, "f takes StructRef for p"},
 	}
 	for _, c := range cases {
-		_, err := Translate(c.p)
+		err := Run(c.p, nil)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("got %v want %q", err, c.want)
 		}

@@ -46,7 +46,7 @@ var binTables = map[string][3][3]string{
 	},
 }
 
-func TestTruthTables(t *testing.T) {
+func TestFunctionalTruthTables(t *testing.T) {
 	for op, tab := range binTables {
 		for i, a := range triWords {
 			for j, b := range triWords {
@@ -65,7 +65,7 @@ func TestTruthTables(t *testing.T) {
 	}
 }
 
-func TestNullPropagation(t *testing.T) {
+func TestFunctionalNullPropagation(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"NULL 3 < .", "null "},
 		{"3 NULL = .", "null "},
@@ -84,7 +84,7 @@ func TestNullPropagation(t *testing.T) {
 	}
 }
 
-func TestConditionals(t *testing.T) {
+func TestFunctionalConditionals(t *testing.T) {
 	def := `: PLAIN IF ." yes" ELSE ." no" THEN ; ` +
 		`: TRI TRI-IF ." yes" ELSE ." no" NULL-ELSE ." unknown" THEN ; ` +
 		`: TRI2 TRI-IF ." yes" ELSE ." no" THEN ; ` +

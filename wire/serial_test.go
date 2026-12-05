@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"io"
+	mrand "math/rand/v2"
 	"strings"
 	"sync"
 	"testing"
@@ -77,7 +78,7 @@ type duplex struct {
 // A client on the board side of a serial line reaches a server through a
 // relay. Console text passes through, and the ACK window keeps a slow
 // 128 byte receive buffer from ever overflowing.
-func TestSerialRelay(t *testing.T) {
+func TestIntegrationSerialRelay(t *testing.T) {
 	toBoard, fromRelay := io.Pipe()
 	toRelay, fromBoard := io.Pipe()
 	rb := &ring{}
@@ -130,30 +131,31 @@ func TestSerialRelay(t *testing.T) {
 	}
 }
 
-// Noise around and inside frames never crashes the board side, and a
-// frame after the noise still arrives.
-func FuzzSerialConn(f *testing.F) {
-	f.Add([]byte("\x01D00"), []byte("abc"))
-	f.Add([]byte("\x01\x01Dzz\x01D"), []byte{})
-	f.Fuzz(func(t *testing.T, noise, payload []byte) {
-		if len(payload) > 300 {
-			payload = payload[:300]
+// Console text and broken frame headers before a frame never hide it, and
+// the board side never crashes on them.
+func TestIntegrationSerialNoiseBeforeFrame(t *testing.T) {
+	rng := mrand.New(mrand.NewPCG(3, 4))
+	noises := [][]byte{nil, []byte("abc"), []byte("boot\r\n"), []byte("\x01Dzz"), []byte("\x01Dg"), []byte("\x01Q"), []byte("D00")}
+	for i := 0; i < 200; i++ {
+		noise := make([]byte, rng.IntN(60))
+		for j := range noise {
+			if noise[j] = byte(rng.IntN(256)); noise[j] == SOH {
+				noise[j] = '.'
+			}
 		}
+		noises = append(noises, noise)
+	}
+	for i, noise := range noises {
+		payload := bytes.Repeat([]byte{byte('a' + i%26)}, rng.IntN(300))
 		in := append(append([]byte{}, noise...), frameHeader(len(payload))...)
-		in = append(in, payload...)
-		r := &sliceReader{b: in}
+		r := &sliceReader{b: append(in, payload...)}
 		s := &SerialConn{R: r, W: io.Discard}
 		buf := make([]byte, 512)
-		for {
-			n, err := s.Recv(buf, 0)
-			if err != nil || n == 0 {
-				return // the noise opened a frame that swallowed ours
-			}
-			if bytes.Equal(buf[:n], payload) && r.done() {
-				return
-			}
+		n, err := s.Recv(buf, 0)
+		if err != nil || !bytes.Equal(buf[:n], payload) {
+			t.Fatalf("noise %q: got %d bytes %v, want the %d byte payload", noise, n, err, len(payload))
 		}
-	})
+	}
 }
 
 type sliceReader struct{ b []byte }
@@ -167,4 +169,19 @@ func (s *sliceReader) ReadByte() (byte, error) {
 	c := s.b[0]
 	s.b = s.b[1:]
 	return c, nil
+}
+
+// The board side reads a length in upper case hex, and refuses a frame that
+// does not fit its buffer instead of overrunning it.
+func TestIntegrationSerialFrameLength(t *testing.T) {
+	payload := bytes.Repeat([]byte{'p'}, 0xAF)
+	s := &SerialConn{R: &sliceReader{b: append([]byte("\x01D00AF"), payload...)}, W: io.Discard}
+	buf := make([]byte, 512)
+	if n, err := s.Recv(buf, 0); err != nil || !bytes.Equal(buf[:n], payload) {
+		t.Fatalf("upper case length: %d bytes %v", n, err)
+	}
+	s = &SerialConn{R: &sliceReader{b: append(frameHeader(300), bytes.Repeat([]byte{'q'}, 300)...)}, W: io.Discard}
+	if n, err := s.Recv(make([]byte, 100), 0); err == nil {
+		t.Fatalf("frame of 300 bytes accepted into a buffer of 100: %d", n)
+	}
 }

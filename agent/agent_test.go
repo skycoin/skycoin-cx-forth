@@ -18,7 +18,7 @@ import (
 
 // The agent runs in the VM against mock Telegram and LLM endpoints behind
 // a real gateway over UDP: messages in, tools called, replies out.
-func TestAgent(t *testing.T) {
+func TestIntegrationAgent(t *testing.T) {
 	tg := mock.NewTelegram("tok")
 	defer tg.Close()
 	tg.MaxWait = 300 * time.Millisecond
@@ -110,7 +110,7 @@ func TestAgent(t *testing.T) {
 }
 
 // The round trip per message on the desktop, mock services included.
-func BenchmarkMessage(b *testing.B) {
+func BenchmarkIntegrationMessage(b *testing.B) {
 	tg := mock.NewTelegram("tok")
 	defer tg.Close()
 	llm := mock.NewLLM("key")

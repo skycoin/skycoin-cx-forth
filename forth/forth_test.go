@@ -14,7 +14,7 @@ func run(t *testing.T, src string) string {
 	return out
 }
 
-func TestCore(t *testing.T) {
+func TestFunctionalCore(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"1 2 + .", "3 "},
 		{"7 2 - . 6 7 * . 17 5 / . 17 5 MOD .", "5 42 3 2 "},
@@ -60,7 +60,7 @@ func TestCore(t *testing.T) {
 	}
 }
 
-func TestErrors(t *testing.T) {
+func TestFunctionalErrors(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"DROP", "stack underflow"},
 		{"FOO", "unknown word: FOO"},
@@ -86,7 +86,7 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-func TestStateAcrossLinesAndRecovery(t *testing.T) {
+func TestFunctionalStateAcrossLines(t *testing.T) {
 	var b strings.Builder
 	vm := New(&b)
 	for _, line := range []string{": SQ", "DUP *", ";", "1 2 FOO", "3 SQ ."} {
@@ -95,29 +95,47 @@ func TestStateAcrossLinesAndRecovery(t *testing.T) {
 	if b.String() != "9 " {
 		t.Fatalf("got %q", b.String())
 	}
-	// A failed definition is rolled back.
+	// A failed definition is rolled back and the stack is cleared.
 	if err := vm.Interpret(": BAD 1 IF ;"); err == nil {
 		t.Fatal("expected error")
 	}
-	if vm.find("BAD") >= 0 {
-		t.Fatal("BAD left in dictionary")
+	if err := vm.Interpret("BAD"); err == nil || !strings.Contains(err.Error(), "unknown word: BAD") {
+		t.Fatalf("BAD left in dictionary: %v", err)
 	}
-	if vm.Depth() != 0 {
-		t.Fatalf("stack not cleared: %d", vm.Depth())
+	b.Reset()
+	if err := vm.Interpret("7 7 FOO"); err == nil {
+		t.Fatal("expected error")
+	}
+	if err := vm.Interpret("DEPTH ."); err != nil || b.String() != "0 " {
+		t.Fatalf("stack not cleared: %v %q", err, b.String())
+	}
+	if err := vm.Interpret(": OK 5 ; OK ."); err != nil || b.String() != "0 5 " {
+		t.Fatalf("a definition after the failed one: %v %q", err, b.String())
 	}
 }
 
-func TestMarkRestore(t *testing.T) {
+func TestFunctionalMarkRestore(t *testing.T) {
 	var b strings.Builder
 	vm := New(&b)
 	_ = vm.Interpret(": A 1 ;")
+	_ = vm.Interpret("HERE .")
+	was := vm.Usage()
 	m := vm.Mark()
-	_ = vm.Interpret(`: B ." x" ; VARIABLE V`)
+	_ = vm.Interpret(`: B ." x" S" kept" DROP 1.5 DROP ; VARIABLE V`)
 	vm.Restore(m)
-	if vm.find("B") >= 0 || vm.find("V") >= 0 || vm.find("A") < 0 {
-		t.Fatal("restore did not forget B and V")
+	for _, word := range []string{"B", "V"} {
+		if err := vm.Interpret(word); err == nil || !strings.Contains(err.Error(), "unknown word") {
+			t.Fatalf("restore did not forget %s: %v", word, err)
+		}
 	}
-	if err := vm.Interpret("A ."); err != nil || b.String() != "1 " {
-		t.Fatalf("%v %q", err, b.String())
+	first := b.String()
+	if err := vm.Interpret("A . HERE ."); err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 " + strings.TrimSpace(first) + " "; b.String() != first+want {
+		t.Fatalf("got %q after %q", b.String(), first)
+	}
+	if now := vm.Usage(); now.Code != was.Code || now.Words != was.Words || now.Literals != was.Literals || now.Strings != was.Strings {
+		t.Fatalf("usage %+v after restore, %+v before the mark", now, was)
 	}
 }

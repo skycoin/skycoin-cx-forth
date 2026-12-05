@@ -9,7 +9,7 @@ import (
 const structABD = "StructDefineStart AtomicTypeInt32 StructDefineFieldAdd AtomicTypeInt32 StructDefineFieldAdd " +
 	"AtomicTypeInt32 StructDefineFieldAdd StructDefineEnd CONSTANT abd "
 
-func TestStructDefine(t *testing.T) {
+func TestFunctionalStructDefine(t *testing.T) {
 	var b strings.Builder
 	vm := New(&b)
 	if err := vm.Interpret(structABD + "abd . StructTypeCount . StructTypeIDStructOrdinal ."); err != nil {
@@ -25,39 +25,25 @@ func TestStructDefine(t *testing.T) {
 }
 
 // The built-in structs describe the struct model, including themselves.
-func TestStructSelfDescribing(t *testing.T) {
-	vm := New(nil)
-	ref := []AtomicType{AtomicTypeInt64, AtomicTypeInt64}
-	link := []AtomicType{AtomicTypeInt64, AtomicTypeStructRef}
-	for id, want := range [][]AtomicType{ref, link, link} {
-		if got := vm.StructTypeOrdinalTypes(int64(id)); !slices.Equal(got, want) {
-			t.Errorf("built-in %d: %v", id, got)
+// Each descriptor is walked with the cursor words, reading only struct cells.
+func TestFunctionalStructSelfDescribing(t *testing.T) {
+	walk := ": WALK StructTypeDescriptorRef DUP StructRefTypeID . StructCursorOpen StructCursorFieldGet DUP . " +
+		"StructCursorNext DROP StructCursorFieldGet SWAP 0 DO DUP StructRefTypeID . StructCursorOpen StructCursorFieldGet " +
+		"AtomicTypeNameOf TYPE SPACE StructCursorNext DROP StructCursorFieldGet LOOP DROP ; "
+	cases := []struct{ src, want string }{
+		{"0 WALK", "1 2 2 Int64 2 Int64 "},
+		{"1 WALK", "1 2 2 Int64 2 StructRef "},
+		{"2 WALK", "1 2 2 Int64 2 StructRef "},
+		{structABD + "abd WALK", "1 3 2 Int32 2 Int32 2 Int32 "},
+	}
+	for _, c := range cases {
+		if got := run(t, walk+c.src); got != c.want {
+			t.Errorf("%s: got %q want %q", c.src, got, c.want)
 		}
-	}
-	// Walk abd's ordinal chain from its descriptor, reading only struct cells.
-	if err := vm.Interpret(structABD + "abd StructTypeDescriptorRef"); err != nil {
-		t.Fatal(err)
-	}
-	d := vm.Pop()
-	if structRefType(d) != StructTypeIDStructTypeDescriptor {
-		t.Fatalf("descriptor ref %v", d)
-	}
-	count := vm.structCells[structRefIndex(d)].V
-	o := vm.structCells[structRefIndex(d)+1]
-	var types []AtomicType
-	for !structRefNil(o) {
-		if structRefType(o) != StructTypeIDStructOrdinal {
-			t.Fatalf("ordinal ref %v", o)
-		}
-		types = append(types, AtomicType(vm.structCells[structRefIndex(o)].V))
-		o = vm.structCells[structRefIndex(o)+1]
-	}
-	if count != 3 || len(types) != 3 || types[2] != AtomicTypeInt32 {
-		t.Fatalf("count %d types %v", count, types)
 	}
 }
 
-func TestStructInstanceNew(t *testing.T) {
+func TestFunctionalStructInstanceNew(t *testing.T) {
 	src := "StructDefineStart AtomicTypeString StructDefineFieldAdd AtomicTypeStructRef StructDefineFieldAdd " +
 		"AtomicTypeFloat32 StructDefineFieldAdd StructDefineEnd StructInstanceNew DUP . StructRefTypeID ."
 	if got := run(t, src); got != "StructRef(3,27) 3 " {
@@ -65,19 +51,29 @@ func TestStructInstanceNew(t *testing.T) {
 	}
 }
 
-func TestStructMarkRestore(t *testing.T) {
-	vm := New(nil)
+func TestFunctionalStructMarkRestore(t *testing.T) {
+	var b strings.Builder
+	vm := New(&b)
+	const state = "StructTypeCount . StructSpaceTop . "
+	if err := vm.Interpret(state); err != nil {
+		t.Fatal(err)
+	}
+	before := b.String()
 	m := vm.Mark()
 	if err := vm.Interpret(structABD + "abd StructInstanceNew DROP"); err != nil {
 		t.Fatal(err)
 	}
 	vm.Restore(m)
-	if vm.StructTypeCount() != 3 || vm.structTop != m.structTop {
-		t.Fatalf("types %d top %d", vm.StructTypeCount(), vm.structTop)
+	b.Reset()
+	if err := vm.Interpret(state); err != nil {
+		t.Fatal(err)
+	}
+	if b.String() != before || !strings.HasPrefix(before, "3 ") {
+		t.Fatalf("before %q after %q", before, b.String())
 	}
 }
 
-func TestStructErrors(t *testing.T) {
+func TestFunctionalStructErrors(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"StructDefineStart StructDefineStart", "already being defined"},
 		{"AtomicTypeInt8 StructDefineFieldAdd", "without StructDefineStart"},
